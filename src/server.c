@@ -2,6 +2,7 @@
 #include <winsock2.h>
 #include <string.h>
 
+// Sends the complete response, even if send() sends only part of it.
 int send_all(SOCKET socket, const char *data, int length)
 {
     int total_sent = 0;
@@ -12,7 +13,8 @@ int send_all(SOCKET socket, const char *data, int length)
             socket,
             data + total_sent,
             length - total_sent,
-            0);
+            0
+        );
 
         if (bytes_sent == SOCKET_ERROR || bytes_sent == 0)
         {
@@ -36,17 +38,23 @@ int main()
         return 1;
     }
 
-    printf("NEXUS: Winsock initialized successfully!\n");
+    printf("NEXUS: Winsock initialized!\n");
 
-    // Step 2: Create server socket
-    SOCKET server_socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    // Step 2: Create TCP socket
+    SOCKET server_socket = socket(
+        AF_INET,
+        SOCK_STREAM,
+        IPPROTO_TCP
+    );
 
     if (server_socket == INVALID_SOCKET)
     {
-        printf("Socket creation failed! Error: %d\n", WSAGetLastError());
+        printf("Socket creation failed!\n");
         WSACleanup();
         return 1;
     }
+
+    printf("NEXUS: TCP socket created!\n");
 
     // Step 3: Configure server address
     struct sockaddr_in server_addr;
@@ -58,7 +66,11 @@ int main()
     server_addr.sin_addr.s_addr = inet_addr("127.0.0.1");
 
     // Step 4: Bind socket
-    if (bind(server_socket, (struct sockaddr *)&server_addr, sizeof(server_addr)) == SOCKET_ERROR)
+    if (bind(
+        server_socket,
+        (struct sockaddr *)&server_addr,
+        sizeof(server_addr)
+    ) == SOCKET_ERROR)
     {
         printf("Binding failed! Error: %d\n", WSAGetLastError());
 
@@ -67,84 +79,108 @@ int main()
         return 1;
     }
 
-    printf("NEXUS: Socket bound to 127.0.0.1:8080\n");
+    printf("NEXUS: Socket bound to port 8080!\n");
 
-    // Step 5: Listen for connections
+    // Step 5: Start listening
     if (listen(server_socket, SOMAXCONN) == SOCKET_ERROR)
     {
-        printf("Listening failed! Error: %d\n", WSAGetLastError());
+        printf("Listen failed!\n");
 
         closesocket(server_socket);
         WSACleanup();
         return 1;
     }
 
-    printf("NEXUS: Listening for incoming connections...\n");
+    printf("NEXUS: Server listening on http://127.0.0.1:8080\n");
 
-    // Step 6: Accept multiple clients
+    // Step 6: Accept multiple sequential clients
     while (1)
     {
         SOCKET client_socket = accept(server_socket, NULL, NULL);
 
         if (client_socket == INVALID_SOCKET)
         {
-            printf("Client connection failed! Error: %d\n", WSAGetLastError());
+            printf("Accept failed!\n");
             continue;
         }
 
-        printf("\nNEXUS: Client connected successfully!\n");
+        printf("\nNEXUS: Client connected!\n");
 
         // Step 7: Receive HTTP request
-        char buffer[1024];
+        char buffer[4096];
 
-        int bytes_received = recv(client_socket, buffer, sizeof(buffer) - 1, 0);
+        int bytes_received = recv(
+            client_socket,
+            buffer,
+            sizeof(buffer) - 1,
+            0
+        );
 
-        if (bytes_received == SOCKET_ERROR)
+        if (bytes_received <= 0)
         {
-            printf("Receiving failed! Error: %d\n", WSAGetLastError());
+            printf("Request reception failed!\n");
+            closesocket(client_socket);
+            continue;
         }
-        else if (bytes_received == 0)
+
+        buffer[bytes_received] = '\0';
+
+        printf("\nNEXUS RECEIVED:\n%s\n", buffer);
+
+        // Step 8: Parse HTTP request
+        char method[16];
+        char path[256];
+        char version[16];
+
+        int parsed = sscanf(
+            buffer,
+            "%15s %255s %15s",
+            method,
+            path,
+            version
+        );
+
+        printf("\n--- NEXUS REQUEST PARSER ---\n");
+
+        const char *body;
+        const char *status;
+        const char *extra_header = "";
+
+        if (parsed != 3)
         {
-            printf("Client disconnected.\n");
+            printf("Invalid HTTP request line!\n");
+
+            status = "400 Bad Request";
+            body = "400 Bad Request!";
         }
         else
         {
-            buffer[bytes_received] = '\0';
+            printf("Method: %s\n", method);
+            printf("Path: %s\n", path);
+            printf("Version: %s\n", version);
 
-            printf("\nNEXUS RECEIVED:\n%s\n", buffer);
-
-            char method[16];
-            char path[256];
-            char version[16];
-
-            if (sscanf(buffer, "%15s %255s %15s", method, path, version) == 3)
+            // Step 9: HTTP method handling
+            if (strcmp(method, "GET") != 0)
             {
-                printf("\n--- NEXUS REQUEST PARSER ---\n");
-                printf("Method: %s\n", method);
-                printf("Path: %s\n", path);
-                printf("Version: %s\n", version);
-            }
-            else
-            {
-                printf("Invalid HTTP request line!\n");
+                status = "405 Method Not Allowed";
+                extra_header = "Allow: GET\r\n";
+                body = "405 Method Not Allowed!";
             }
 
-            // Step 8: Construct HTTP response
-            // Step 8: Handle HTTP routes
-
-            const char *body;
-            const char *status = "200 OK";
-
-            if (strcmp(path, "/") == 0)
+            // Step 10: URL routing
+            else if (strcmp(path, "/") == 0)
             {
+                status = "200 OK";
                 body = "Hello from NEXUS!";
             }
             else if (strcmp(path, "/about") == 0)
             {
+                status = "200 OK";
                 body = "Welcome to NEXUS HTTP Server!";
             }
             else if (strcmp(path, "/health") == 0)
             {
+                status = "200 OK";
                 body = "NEXUS is running!";
             }
             else
@@ -152,56 +188,65 @@ int main()
                 status = "404 Not Found";
                 body = "404 Not Found!";
             }
+        }
 
-            char response[1024];
+        // Step 11: Construct HTTP response
+        char response[1024];
 
-            int header_length = snprintf(
+        int header_length = snprintf(
+            response,
+            sizeof(response),
+            "HTTP/1.1 %s\r\n"
+            "%s"
+            "Content-Type: text/plain\r\n"
+            "Content-Length: %d\r\n"
+            "Connection: close\r\n"
+            "\r\n",
+            status,
+            extra_header,
+            (int)strlen(body)
+        );
+
+        if (header_length < 0 ||
+            header_length >= (int)sizeof(response) ||
+            header_length + (int)strlen(body) > (int)sizeof(response))
+        {
+            printf("Response construction failed!\n");
+        }
+        else
+        {
+            // Step 12: Append response body
+            memcpy(
+                response + header_length,
+                body,
+                strlen(body)
+            );
+
+            int response_length =
+                header_length + (int)strlen(body);
+
+            // Step 13: Send complete HTTP response
+            if (send_all(
+                client_socket,
                 response,
-                sizeof(response),
-                "HTTP/1.1 %s\r\n"
-                "Content-Type: text/plain\r\n"
-                "Content-Length: %d\r\n"
-                "Connection: close\r\n"
-                "\r\n",
-                status,
-                (int)strlen(body));
-
-            if (header_length < 0 ||
-                header_length >= (int)sizeof(response) ||
-                header_length + (int)strlen(body) >= (int)sizeof(response))
+                response_length
+            ) == -1)
             {
-                printf("Response construction failed!\n");
+                printf("Response transmission failed!\n");
             }
             else
             {
-                memcpy(response + header_length, body, strlen(body));
-
-                int response_length = header_length + (int)strlen(body);
-
-                // Step 9: Send complete response
-                int bytes_sent = send_all(
-                    client_socket,
-                    response,
-                    response_length);
-
-                if (bytes_sent == -1)
-                {
-                    printf("Sending failed! Error: %d\n", WSAGetLastError());
-                }
-                else
-                {
-                    printf("NEXUS: Complete HTTP response sent!\n");
-                }
+                printf("NEXUS: Complete HTTP response sent!\n");
             }
         }
 
-        // Step 10: Close individual client connection
+        // Step 14: Close client connection
         closesocket(client_socket);
 
         printf("NEXUS: Client connection closed.\n");
     }
 
-    // Server cleanup (reached only if we later add a break)
+    // Cleanup (reached if the server loop is later terminated)
     closesocket(server_socket);
     WSACleanup();
 
