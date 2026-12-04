@@ -2,7 +2,7 @@
 #include <winsock2.h>
 #include <string.h>
 
-// Sends the complete response, even if send() sends only part of it.
+// Sends the complete response.
 int send_all(SOCKET socket, const char *data, int length)
 {
     int total_sent = 0;
@@ -127,31 +127,43 @@ int main()
 
         printf("\nNEXUS RECEIVED:\n%s\n", buffer);
 
-        // Step 8: Parse HTTP request
-        char method[16];
-        char path[256];
-        char version[16];
+        // Step 8: Extract HTTP request line
+        char *line_end = strstr(buffer, "\r\n");
+
+        if (line_end == NULL)
+        {
+            line_end = strchr(buffer, '\n');
+        }
+
+        if (line_end != NULL)
+        {
+            *line_end = '\0';
+        }
+
+        // Step 9: Parse request line
+        char method[16] = {0};
+        char path[256] = {0};
+        char version[16] = {0};
+        char extra;
 
         int parsed = sscanf(
             buffer,
-            "%15s %255s %15s",
+            "%15s %255s %15s %c",
             method,
             path,
-            version
+            version,
+            &extra
         );
 
         printf("\n--- NEXUS REQUEST PARSER ---\n");
 
-        const char *body;
-        const char *status;
+        const char *body = "400 Bad Request!";
+        const char *status = "400 Bad Request";
         const char *extra_header = "";
 
         if (parsed != 3)
         {
             printf("Invalid HTTP request line!\n");
-
-            status = "400 Bad Request";
-            body = "400 Bad Request!";
         }
         else
         {
@@ -159,15 +171,23 @@ int main()
             printf("Path: %s\n", path);
             printf("Version: %s\n", version);
 
-            // Step 9: HTTP method handling
-            if (strcmp(method, "GET") != 0)
+            // Step 10: Validate HTTP version
+            if (strcmp(version, "HTTP/1.1") != 0 &&
+                strcmp(version, "HTTP/1.0") != 0)
+            {
+                status = "400 Bad Request";
+                body = "Unsupported HTTP Version!";
+            }
+
+            // Step 11: Handle HTTP methods
+            else if (strcmp(method, "GET") != 0)
             {
                 status = "405 Method Not Allowed";
                 extra_header = "Allow: GET\r\n";
                 body = "405 Method Not Allowed!";
             }
 
-            // Step 10: URL routing
+            // Step 12: URL routing
             else if (strcmp(path, "/") == 0)
             {
                 status = "200 OK";
@@ -190,8 +210,10 @@ int main()
             }
         }
 
-        // Step 11: Construct HTTP response
+        // Step 13: Construct HTTP response
         char response[1024];
+
+        int body_length = (int)strlen(body);
 
         int header_length = snprintf(
             response,
@@ -204,28 +226,26 @@ int main()
             "\r\n",
             status,
             extra_header,
-            (int)strlen(body)
+            body_length
         );
 
         if (header_length < 0 ||
-            header_length >= (int)sizeof(response) ||
-            header_length + (int)strlen(body) > (int)sizeof(response))
+            header_length + body_length > (int)sizeof(response))
         {
             printf("Response construction failed!\n");
         }
         else
         {
-            // Step 12: Append response body
+            // Step 14: Append response body
             memcpy(
                 response + header_length,
                 body,
-                strlen(body)
+                body_length
             );
 
-            int response_length =
-                header_length + (int)strlen(body);
+            int response_length = header_length + body_length;
 
-            // Step 13: Send complete HTTP response
+            // Step 15: Send complete response
             if (send_all(
                 client_socket,
                 response,
@@ -240,13 +260,13 @@ int main()
             }
         }
 
-        // Step 14: Close client connection
+        // Step 16: Close client connection
         closesocket(client_socket);
 
         printf("NEXUS: Client connection closed.\n");
     }
 
-    // Cleanup (reached if the server loop is later terminated)
+    // Cleanup
     closesocket(server_socket);
     WSACleanup();
 
