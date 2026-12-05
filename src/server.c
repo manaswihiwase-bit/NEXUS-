@@ -13,8 +13,7 @@ int send_all(SOCKET socket, const char *data, int length)
             socket,
             data + total_sent,
             length - total_sent,
-            0
-        );
+            0);
 
         if (bytes_sent == SOCKET_ERROR || bytes_sent == 0)
         {
@@ -25,6 +24,105 @@ int send_all(SOCKET socket, const char *data, int length)
     }
 
     return total_sent;
+}
+
+// Removes leading whitespace.
+char *trim_left(char *text)
+{
+    while (*text == ' ' || *text == '\t')
+    {
+        text++;
+    }
+
+    return text;
+}
+
+// Removes trailing whitespace.
+void trim_right(char *text)
+{
+    int length = (int)strlen(text);
+
+    while (length > 0 &&
+           (text[length - 1] == ' ' ||
+            text[length - 1] == '\t'))
+    {
+        text[length - 1] = '\0';
+        length--;
+    }
+}
+
+// Parses individual HTTP headers.
+void parse_headers(char *header_start)
+{
+    printf("\n--- NEXUS HEADER PARSER ---\n");
+
+    char *current = header_start;
+
+    while (current != NULL && *current != '\0')
+    {
+        char *line_end = strstr(current, "\r\n");
+
+        if (line_end != NULL)
+        {
+            *line_end = '\0';
+        }
+        else
+        {
+            line_end = strchr(current, '\n');
+
+            if (line_end != NULL)
+            {
+                *line_end = '\0';
+            }
+        }
+
+        // Empty line means headers have ended.
+        if (*current == '\0')
+        {
+            break;
+        }
+
+        char *colon = strchr(current, ':');
+
+        if (colon != NULL)
+        {
+            *colon = '\0';
+
+            char *name = trim_left(current);
+            trim_right(name);
+
+            char *value = trim_left(colon + 1);
+            trim_right(value);
+
+            printf("Header Name: %s\n", name);
+            printf("Header Value: %s\n", value);
+
+            if (_stricmp(name, "Host") == 0)
+            {
+                printf("NEXUS Host Identified: %s\n", value);
+            }
+        }
+        else
+        {
+            printf("Invalid header line: %s\n", current);
+        }
+
+        if (line_end == NULL)
+        {
+            break;
+        }
+
+        current = line_end + 1;
+
+        if (*current == '\n')
+        {
+            current++;
+        }
+    }
+
+    printf("--- END OF HEADERS ---\n");
+
+    fflush(stdout);
 }
 
 int main()
@@ -44,8 +142,7 @@ int main()
     SOCKET server_socket = socket(
         AF_INET,
         SOCK_STREAM,
-        IPPROTO_TCP
-    );
+        IPPROTO_TCP);
 
     if (server_socket == INVALID_SOCKET)
     {
@@ -67,10 +164,9 @@ int main()
 
     // Step 4: Bind socket
     if (bind(
-        server_socket,
-        (struct sockaddr *)&server_addr,
-        sizeof(server_addr)
-    ) == SOCKET_ERROR)
+            server_socket,
+            (struct sockaddr *)&server_addr,
+            sizeof(server_addr)) == SOCKET_ERROR)
     {
         printf("Binding failed! Error: %d\n", WSAGetLastError());
 
@@ -113,8 +209,7 @@ int main()
             client_socket,
             buffer,
             sizeof(buffer) - 1,
-            0
-        );
+            0);
 
         if (bytes_received <= 0)
         {
@@ -125,35 +220,60 @@ int main()
 
         buffer[bytes_received] = '\0';
 
-        printf("\nNEXUS RECEIVED:\n%s\n", buffer);
+        printf("\n--- NEXUS RECEIVED REQUEST ---\n%s\n", buffer);
 
         // Step 8: Extract HTTP request line
         char *line_end = strstr(buffer, "\r\n");
 
+        int line_ending_length = 2;
+
         if (line_end == NULL)
         {
             line_end = strchr(buffer, '\n');
+            line_ending_length = 1;
         }
+
+        char request_line[512] = {0};
 
         if (line_end != NULL)
         {
-            *line_end = '\0';
+            int line_length = (int)(line_end - buffer);
+
+            if (line_length >= (int)sizeof(request_line))
+            {
+                line_length = sizeof(request_line) - 1;
+            }
+
+            memcpy(request_line, buffer, line_length);
+
+            request_line[line_length] = '\0';
         }
 
-        // Step 9: Parse request line
+        // Step 9: Extract HTTP headers
+        char *header_start = NULL;
+
+        if (line_end != NULL)
+        {
+            header_start = line_end + line_ending_length;
+
+            printf("\nNEXUS: HTTP headers extracted!\n");
+
+            parse_headers(header_start);
+        }
+
+        // Step 10: Parse request line
         char method[16] = {0};
         char path[256] = {0};
         char version[16] = {0};
         char extra;
 
         int parsed = sscanf(
-            buffer,
+            request_line,
             "%15s %255s %15s %c",
             method,
             path,
             version,
-            &extra
-        );
+            &extra);
 
         printf("\n--- NEXUS REQUEST PARSER ---\n");
 
@@ -171,7 +291,7 @@ int main()
             printf("Path: %s\n", path);
             printf("Version: %s\n", version);
 
-            // Step 10: Validate HTTP version
+            // Step 11: Validate HTTP version
             if (strcmp(version, "HTTP/1.1") != 0 &&
                 strcmp(version, "HTTP/1.0") != 0)
             {
@@ -179,7 +299,7 @@ int main()
                 body = "Unsupported HTTP Version!";
             }
 
-            // Step 11: Handle HTTP methods
+            // Step 12: Handle HTTP methods
             else if (strcmp(method, "GET") != 0)
             {
                 status = "405 Method Not Allowed";
@@ -187,7 +307,7 @@ int main()
                 body = "405 Method Not Allowed!";
             }
 
-            // Step 12: URL routing
+            // Step 13: URL routing
             else if (strcmp(path, "/") == 0)
             {
                 status = "200 OK";
@@ -210,7 +330,7 @@ int main()
             }
         }
 
-        // Step 13: Construct HTTP response
+        // Step 14: Construct HTTP response
         char response[1024];
 
         int body_length = (int)strlen(body);
@@ -226,8 +346,7 @@ int main()
             "\r\n",
             status,
             extra_header,
-            body_length
-        );
+            body_length);
 
         if (header_length < 0 ||
             header_length + body_length > (int)sizeof(response))
@@ -236,21 +355,19 @@ int main()
         }
         else
         {
-            // Step 14: Append response body
+            // Step 15: Append response body
             memcpy(
                 response + header_length,
                 body,
-                body_length
-            );
+                body_length);
 
             int response_length = header_length + body_length;
 
-            // Step 15: Send complete response
+            // Step 16: Send complete response
             if (send_all(
-                client_socket,
-                response,
-                response_length
-            ) == -1)
+                    client_socket,
+                    response,
+                    response_length) == -1)
             {
                 printf("Response transmission failed!\n");
             }
@@ -260,10 +377,12 @@ int main()
             }
         }
 
-        // Step 16: Close client connection
+        // Step 17: Close client connection
         closesocket(client_socket);
 
         printf("NEXUS: Client connection closed.\n");
+
+        fflush(stdout);
     }
 
     // Cleanup
