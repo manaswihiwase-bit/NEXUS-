@@ -52,11 +52,12 @@ void trim_right(char *text)
 }
 
 // Parses individual HTTP headers.
-void parse_headers(char *header_start)
+int parse_headers(char *header_start)
 {
     printf("\n--- NEXUS HEADER PARSER ---\n");
 
     char *current = header_start;
+    int host_found = 0;
 
     while (current != NULL && *current != '\0')
     {
@@ -99,7 +100,15 @@ void parse_headers(char *header_start)
 
             if (_stricmp(name, "Host") == 0)
             {
-                printf("NEXUS Host Identified: %s\n", value);
+                if (strlen(value) > 0)
+                {
+                    printf("NEXUS Host Identified: %s\n", value);
+                    host_found = 1;
+                }
+                else
+                {
+                    printf("NEXUS: Empty Host header detected!\n");
+                }
             }
         }
         else
@@ -123,6 +132,7 @@ void parse_headers(char *header_start)
     printf("--- END OF HEADERS ---\n");
 
     fflush(stdout);
+    return host_found;
 }
 
 int main()
@@ -251,6 +261,7 @@ int main()
 
         // Step 9: Extract HTTP headers
         char *header_start = NULL;
+        int host_found = 0;
 
         if (line_end != NULL)
         {
@@ -258,7 +269,7 @@ int main()
 
             printf("\nNEXUS: HTTP headers extracted!\n");
 
-            parse_headers(header_start);
+            host_found = parse_headers(header_start);
         }
 
         // Step 10: Parse request line
@@ -300,11 +311,10 @@ int main()
             }
 
             // Step 12: Handle HTTP methods
-            else if (strcmp(method, "GET") != 0)
+            else if (strcmp(version, "HTTP/1.1") == 0 && !host_found)
             {
-                status = "405 Method Not Allowed";
-                extra_header = "Allow: GET\r\n";
-                body = "405 Method Not Allowed!";
+                status = "400 Bad Request";
+                body = "Missing or empty Host header!";
             }
 
             // Step 13: URL routing
