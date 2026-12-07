@@ -213,22 +213,49 @@ int main()
         printf("\nNEXUS: Client connected!\n");
 
         // Step 7: Receive HTTP request
+        // Step 7: Receive complete HTTP headers
         char buffer[4096];
 
-        int bytes_received = recv(
-            client_socket,
-            buffer,
-            sizeof(buffer) - 1,
-            0);
+        int total_received = 0;
+        int headers_complete = 0;
 
-        if (bytes_received <= 0)
+        while (total_received < (int)sizeof(buffer) - 1)
         {
-            printf("Request reception failed!\n");
+            int bytes_received = recv(
+                client_socket,
+                buffer + total_received,
+                sizeof(buffer) - 1 - total_received,
+                0);
+
+            if (bytes_received == SOCKET_ERROR)
+            {
+                printf("Request reception failed! Error: %d\n",
+                       WSAGetLastError());
+                break;
+            }
+
+            if (bytes_received == 0)
+            {
+                printf("Client disconnected!\n");
+                break;
+            }
+
+            total_received += bytes_received;
+            buffer[total_received] = '\0';
+
+            if (strstr(buffer, "\r\n\r\n") != NULL)
+            {
+                headers_complete = 1;
+                break;
+            }
+        }
+
+        if (!headers_complete)
+        {
+            printf("Incomplete or oversized HTTP headers!\n");
             closesocket(client_socket);
             continue;
         }
-
-        buffer[bytes_received] = '\0';
 
         printf("\n--- NEXUS RECEIVED REQUEST ---\n%s\n", buffer);
 
