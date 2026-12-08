@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <winsock2.h>
 #include <string.h>
+#include <limits.h>
 
 // Sends the complete response.
 int send_all(SOCKET socket, const char *data, int length)
@@ -52,12 +53,20 @@ void trim_right(char *text)
 }
 
 // Parses individual HTTP headers.
-int parse_headers(char *header_start)
+// Parses individual HTTP headers.
+int parse_headers(
+    char *header_start,
+    int *content_length,
+    int *content_length_found)
 {
     printf("\n--- NEXUS HEADER PARSER ---\n");
 
     char *current = header_start;
+
     int host_found = 0;
+
+    *content_length = 0;
+    *content_length_found = 0;
 
     while (current != NULL && *current != '\0')
     {
@@ -98,6 +107,7 @@ int parse_headers(char *header_start)
             printf("Header Name: %s\n", name);
             printf("Header Value: %s\n", value);
 
+            // Host header
             if (_stricmp(name, "Host") == 0)
             {
                 if (strlen(value) > 0)
@@ -108,6 +118,60 @@ int parse_headers(char *header_start)
                 else
                 {
                     printf("NEXUS: Empty Host header detected!\n");
+                }
+            }
+
+            // Content-Length header
+            else if (_stricmp(name, "Content-Length") == 0)
+            {
+                if (*content_length_found != 0)
+                {
+                    printf("Duplicate Content-Length header!\n");
+                    *content_length_found = -1;
+                }
+                else
+                {
+                    int parsed_length = 0;
+                    int valid = 1;
+
+                    if (*value == '\0')
+                    {
+                        valid = 0;
+                    }
+
+                    for (int i = 0; value[i] != '\0'; i++)
+                    {
+                        if (value[i] < '0' || value[i] > '9')
+                        {
+                            valid = 0;
+                            break;
+                        }
+
+                        int digit = value[i] - '0';
+
+                        if (parsed_length > (INT_MAX - digit) / 10)
+                        {
+                            valid = 0;
+                            break;
+                        }
+
+                        parsed_length = parsed_length * 10 + digit;
+                    }
+
+                    if (valid)
+                    {
+                        *content_length = parsed_length;
+                        *content_length_found = 1;
+
+                        printf(
+                            "NEXUS Content-Length: %d\n",
+                            *content_length);
+                    }
+                    else
+                    {
+                        printf("Invalid Content-Length!\n");
+                        *content_length_found = -1;
+                    }
                 }
             }
         }
@@ -132,9 +196,9 @@ int parse_headers(char *header_start)
     printf("--- END OF HEADERS ---\n");
 
     fflush(stdout);
+
     return host_found;
 }
-
 int main()
 {
     WSADATA wsa;
@@ -212,12 +276,12 @@ int main()
 
         printf("\nNEXUS: Client connected!\n");
 
-        // Step 7: Receive HTTP request
-        // Step 7: Receive complete HTTP headers
+        // Step 7: Receive HTTP headers
         char buffer[4096];
 
         int total_received = 0;
         int headers_complete = 0;
+        int header_bytes = 0;
 
         while (total_received < (int)sizeof(buffer) - 1)
         {
@@ -229,8 +293,7 @@ int main()
 
             if (bytes_received == SOCKET_ERROR)
             {
-                printf("Request reception failed! Error: %d\n",
-                       WSAGetLastError());
+                printf("Request reception failed!\n");
                 break;
             }
 
@@ -243,9 +306,17 @@ int main()
             total_received += bytes_received;
             buffer[total_received] = '\0';
 
-            if (strstr(buffer, "\r\n\r\n") != NULL)
+            char *header_end = strstr(buffer, "\r\n\r\n");
+
+            if (header_end != NULL)
             {
                 headers_complete = 1;
+
+                header_bytes = (int)(header_end - buffer) + 4;
+
+                printf("NEXUS: Headers received: %d bytes\n",
+                       header_bytes);
+
                 break;
             }
         }
@@ -257,47 +328,103 @@ int main()
             continue;
         }
 
-        printf("\n--- NEXUS RECEIVED REQUEST ---\n%s\n", buffer);
-
         // Step 8: Extract HTTP request line
+
         char *line_end = strstr(buffer, "\r\n");
-
-        int line_ending_length = 2;
-
-        if (line_end == NULL)
-        {
-            line_end = strchr(buffer, '\n');
-            line_ending_length = 1;
-        }
 
         char request_line[512] = {0};
 
-        if (line_end != NULL)
+        if (line_end == NULL ||
+            (line_end - buffer) >= (int)sizeof(request_line))
         {
-            int line_length = (int)(line_end - buffer);
+            printf("Invalid request line!\n");
+            closesocket(client_socket);
+            continue;
+        }
 
-            if (line_length >= (int)sizeof(request_line))
+        int line_length = (int)(line_end - buffer);
+
+        memcpy(request_line, buffer, line_length);
+
+        request_line[line_length] = '\0';
+
+        // Step 9: Parse HTTP headers
+
+        char *header_start = line_end + 2;
+
+        int host_found = 0;
+        int content_length = 0;
+        int content_length_found = 0;
+
+        host_found = parse_headers(
+            header_start,
+            &content_length,
+            &content_length_found);
+
+        // Reject invalid Content-Length.
+        if (content_length_found == -1)
+        {
+            printf("Invalid Content-Length header!\n");
+            closesocket(client_socket);
+            continue;
+        }
+
+        // Step 10: Calculate expected request size
+
+        if (content_length > (int)sizeof(buffer) - 1 - header_bytes)
+        {
+            printf("Request body exceeds buffer capacity!\n");
+            closesocket(client_socket);
+            continue;
+        }
+
+        int expected_total = header_bytes + content_length;
+
+        if (total_received > expected_total)
+        {
+            printf("Unexpected extra request data!\n");
+            closesocket(client_socket);
+            continue;
+        }
+
+        printf("NEXUS: Expected total bytes: %d\n",
+               expected_total);
+
+        // Step 11: Receive remaining request body
+
+        int body_complete = 1;
+
+        while (total_received < expected_total)
+        {
+            int bytes_received = recv(
+                client_socket,
+                buffer + total_received,
+                expected_total - total_received,
+                0);
+
+            if (bytes_received == SOCKET_ERROR || bytes_received == 0)
             {
-                line_length = sizeof(request_line) - 1;
+                printf("Incomplete request body!\n");
+                body_complete = 0;
+                break;
             }
 
-            memcpy(request_line, buffer, line_length);
-
-            request_line[line_length] = '\0';
+            total_received += bytes_received;
         }
 
-        // Step 9: Extract HTTP headers
-        char *header_start = NULL;
-        int host_found = 0;
-
-        if (line_end != NULL)
+        if (!body_complete)
         {
-            header_start = line_end + line_ending_length;
-
-            printf("\nNEXUS: HTTP headers extracted!\n");
-
-            host_found = parse_headers(header_start);
+            closesocket(client_socket);
+            continue;
         }
+
+        buffer[total_received] = '\0';
+
+        printf("\n--- NEXUS COMPLETE REQUEST RECEIVED ---\n");
+        printf("Total bytes: %d\n", total_received);
+
+        printf("Request body: %s\n",
+               buffer + header_bytes);
 
         // Step 10: Parse request line
         char method[16] = {0};
