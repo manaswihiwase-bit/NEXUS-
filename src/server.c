@@ -445,6 +445,7 @@ int main()
         const char *body = "400 Bad Request!";
         const char *status = "400 Bad Request";
         const char *extra_header = "";
+        char post_response[512] = {0};
 
         if (parsed != 3)
         {
@@ -469,6 +470,44 @@ int main()
             {
                 status = "400 Bad Request";
                 body = "Missing or empty Host header!";
+            }
+            else if (strcmp(method, "POST") == 0)
+            {
+                if (strcmp(path, "/data") == 0)
+                {
+                    int received_body_length = total_received - header_bytes;
+
+                    if (received_body_length > 400)
+                    {
+                        status = "413 Content Too Large";
+                        body = "POST body exceeds the supported limit!";
+                    }
+                    else
+                    {
+                        status = "200 OK";
+
+                        snprintf(
+                            post_response,
+                            sizeof(post_response),
+                            "NEXUS received: %.*s",
+                            received_body_length,
+                            buffer + header_bytes);
+
+                        body = post_response;
+                    }
+                }
+                else
+                {
+                    status = "404 Not Found";
+                    body = "POST route not found!";
+                }
+            }
+
+            else if (strcmp(method, "GET") != 0)
+            {
+                status = "405 Method Not Allowed";
+                body = "HTTP method not supported!";
+                extra_header = "Allow: GET, POST\r\n";
             }
 
             // Step 13: URL routing
