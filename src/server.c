@@ -457,15 +457,30 @@ int main()
             printf("Path: %s\n", path);
             printf("Version: %s\n", version);
 
-            // Step 11: Validate HTTP version
-            if (strcmp(version, "HTTP/1.1") != 0 &&
-                strcmp(version, "HTTP/1.0") != 0)
+            // Step 11: Validate HTTP method
+            if (strcmp(method, "GET") != 0 &&
+                strcmp(method, "POST") != 0)
+            {
+                status = "405 Method Not Allowed";
+                body = "HTTP method not supported!";
+                extra_header = "Allow: GET, POST\r\n";
+            }
+
+            // Step 12: Validate HTTP version
+            else if (strcmp(version, "HTTP/1.1") != 0 &&
+                     strcmp(version, "HTTP/1.0") != 0)
             {
                 status = "400 Bad Request";
                 body = "Unsupported HTTP Version!";
             }
+            // Step 13: Validate request path
+            else if (path[0] != '/')
+            {
+                status = "400 Bad Request";
+                body = "Invalid request path!";
+            }
 
-            // Step 12: Handle HTTP methods
+            // Step 14: validate host header
             else if (strcmp(version, "HTTP/1.1") == 0 && !host_found)
             {
                 status = "400 Bad Request";
@@ -502,15 +517,7 @@ int main()
                     body = "POST route not found!";
                 }
             }
-
-            else if (strcmp(method, "GET") != 0)
-            {
-                status = "405 Method Not Allowed";
-                body = "HTTP method not supported!";
-                extra_header = "Allow: GET, POST\r\n";
-            }
-
-            // Step 13: URL routing
+            // Step 15: URL routing
             else if (strcmp(path, "/") == 0)
             {
                 status = "200 OK";
