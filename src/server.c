@@ -57,13 +57,15 @@ void trim_right(char *text)
 int parse_headers(
     char *header_start,
     int *content_length,
-    int *content_length_found)
+    int *content_length_found,
+    int *headers_valid)
 {
     printf("\n--- NEXUS HEADER PARSER ---\n");
 
     char *current = header_start;
 
     int host_found = 0;
+    *headers_valid = 1;
 
     *content_length = 0;
     *content_length_found = 0;
@@ -178,6 +180,7 @@ int parse_headers(
         else
         {
             printf("Invalid header line: %s\n", current);
+            *headers_valid = 0;
         }
 
         if (line_end == NULL)
@@ -355,16 +358,19 @@ int main()
         int host_found = 0;
         int content_length = 0;
         int content_length_found = 0;
+        int headers_valid = 1;
 
         host_found = parse_headers(
             header_start,
             &content_length,
-            &content_length_found);
+            &content_length_found,
+            &headers_valid);
 
-        // Reject invalid Content-Length.
-        if (content_length_found == -1)
+        
+        // Reject malformed headers.
+        if (!headers_valid)
         {
-            printf("Invalid Content-Length header!\n");
+            printf("Malformed HTTP headers!\n");
             closesocket(client_socket);
             continue;
         }
