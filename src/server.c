@@ -65,6 +65,7 @@ int parse_headers(
     char *current = header_start;
 
     int host_found = 0;
+    int host_count = 0;
     *headers_valid = 1;
 
     *content_length = 0;
@@ -112,6 +113,14 @@ int parse_headers(
             // Host header
             if (_stricmp(name, "Host") == 0)
             {
+                host_count++;
+
+                if (host_count > 1)
+                {
+                    printf("Duplicate Host header!\n");
+                    *headers_valid = 0;
+                }
+
                 if (strlen(value) > 0)
                 {
                     printf("NEXUS Host Identified: %s\n", value);
@@ -366,7 +375,6 @@ int main()
             &content_length_found,
             &headers_valid);
 
-        
         // Reject malformed headers.
         if (!headers_valid)
         {
