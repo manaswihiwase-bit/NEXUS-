@@ -252,8 +252,6 @@ int parse_headers(
         }
 
         current = line_end + 1;
-
-
     }
 
     printf("--- END OF HEADERS ---\n");
@@ -497,13 +495,23 @@ int main()
         char version[16] = {0};
         char extra;
 
-        int parsed = sscanf(
-            request_line,
-            "%15s %255s %15s %c",
-            method,
-            path,
-            version,
-            &extra);
+        int parsed;
+
+        if (request_line[0] == ' ' || request_line[0] == '\t')
+        {
+            printf("Leading whitespace in request line!\n");
+            parsed = 0;
+        }
+        else
+        {
+            parsed = sscanf(
+                request_line,
+                "%15s %255s %15s %c",
+                method,
+                path,
+                version,
+                &extra);
+        }
 
         printf("\n--- NEXUS REQUEST PARSER ---\n");
 
