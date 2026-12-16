@@ -51,6 +51,21 @@ void trim_right(char *text)
         length--;
     }
 }
+// Validates HTTP header values.
+int is_valid_header_value(const char *value)
+{
+    for (int i = 0; value[i] != '\0'; i++)
+    {
+        unsigned char ch = (unsigned char)value[i];
+
+        if ((ch < 32 && ch != '\t') || ch == 127)
+        {
+            return 0;
+        }
+    }
+
+    return 1;
+}
 // Validates HTTP header names.
 int is_valid_header_name(const char *name)
 {
@@ -133,6 +148,11 @@ int parse_headers(
             if (!is_valid_header_name(name))
             {
                 printf("Invalid HTTP header name!\n");
+                *headers_valid = 0;
+            }
+            if (!is_valid_header_value(value))
+            {
+                printf("Invalid HTTP header value!\n");
                 *headers_valid = 0;
             }
 
