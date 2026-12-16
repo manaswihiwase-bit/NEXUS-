@@ -111,22 +111,21 @@ int parse_headers(
 
     while (current != NULL && *current != '\0')
     {
-        char *line_end = strstr(current, "\r\n");
+        char *line_end = strchr(current, '\n');
 
         if (line_end != NULL)
         {
-            *line_end = '\0';
-        }
-        else
-        {
-            line_end = strchr(current, '\n');
-
-            if (line_end != NULL)
+            if (line_end == current || *(line_end - 1) != '\r')
             {
+                printf("Invalid HTTP line ending!\n");
+                *headers_valid = 0;
                 *line_end = '\0';
             }
+            else
+            {
+                *(line_end - 1) = '\0';
+            }
         }
-
         // Empty line means headers have ended.
         if (*current == '\0')
         {
@@ -254,10 +253,7 @@ int parse_headers(
 
         current = line_end + 1;
 
-        if (*current == '\n')
-        {
-            current++;
-        }
+
     }
 
     printf("--- END OF HEADERS ---\n");
