@@ -51,6 +51,29 @@ void trim_right(char *text)
         length--;
     }
 }
+// Validates HTTP header names.
+int is_valid_header_name(const char *name)
+{
+    if (*name == '\0')
+    {
+        return 0;
+    }
+
+    for (int i = 0; name[i] != '\0'; i++)
+    {
+        char ch = name[i];
+
+        if (!((ch >= 'A' && ch <= 'Z') ||
+              (ch >= 'a' && ch <= 'z') ||
+              (ch >= '0' && ch <= '9') ||
+              strchr("!#$%&'*+-.^_`|~", ch) != NULL))
+        {
+            return 0;
+        }
+    }
+
+    return 1;
+}
 
 // Parses individual HTTP headers.
 // Parses individual HTTP headers.
@@ -106,6 +129,12 @@ int parse_headers(
 
             char *value = trim_left(colon + 1);
             trim_right(value);
+
+            if (!is_valid_header_name(name))
+            {
+                printf("Invalid HTTP header name!\n");
+                *headers_valid = 0;
+            }
 
             printf("Header Name: %s\n", name);
             printf("Header Value: %s\n", value);
