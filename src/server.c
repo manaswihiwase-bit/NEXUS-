@@ -131,6 +131,12 @@ int parse_headers(
                     printf("NEXUS: Empty Host header detected!\n");
                 }
             }
+            // Transfer-Encoding header
+            else if (_stricmp(name, "Transfer-Encoding") == 0)
+            {
+                printf("Unsupported Transfer-Encoding header!\n");
+                *headers_valid = 0;
+            }
 
             // Content-Length header
             else if (_stricmp(name, "Content-Length") == 0)
