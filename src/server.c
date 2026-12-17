@@ -497,12 +497,29 @@ int main()
 
         int parsed;
         int request_line_length = (int)strlen(request_line);
+        int space_count = 0;
+        int invalid_separator = 0;
+
+        for (int i = 0; i < request_line_length; i++)
+        {
+            if (request_line[i] == ' ')
+            {
+                space_count++;
+            }
+            else if (request_line[i] == '\t')
+            {
+                invalid_separator = 1;
+            }
+        }
 
         if (request_line_length == 0 ||
             request_line[0] == ' ' ||
             request_line[0] == '\t' ||
             request_line[request_line_length - 1] == ' ' ||
-            request_line[request_line_length - 1] == '\t')
+            request_line[request_line_length - 1] == '\t' ||
+            space_count != 2 ||
+            invalid_separator
+        )
         {
             printf("Invalid whitespace in request line!\n");
             parsed = 0;
