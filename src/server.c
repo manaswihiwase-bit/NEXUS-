@@ -496,10 +496,15 @@ int main()
         char extra;
 
         int parsed;
+        int request_line_length = (int)strlen(request_line);
 
-        if (request_line[0] == ' ' || request_line[0] == '\t')
+        if (request_line_length == 0 ||
+            request_line[0] == ' ' ||
+            request_line[0] == '\t' ||
+            request_line[request_line_length - 1] == ' ' ||
+            request_line[request_line_length - 1] == '\t')
         {
-            printf("Leading whitespace in request line!\n");
+            printf("Invalid whitespace in request line!\n");
             parsed = 0;
         }
         else
