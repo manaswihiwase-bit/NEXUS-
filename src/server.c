@@ -2,6 +2,7 @@
 #include <winsock2.h>
 #include <string.h>
 #include <limits.h>
+#include <ctype.h>
 
 // Sends the complete response.
 int send_all(SOCKET socket, const char *data, int length)
@@ -506,7 +507,7 @@ int main()
             {
                 space_count++;
             }
-            else if (request_line[i] == '\t')
+            else if (isspace((unsigned char)request_line[i]))
             {
                 invalid_separator = 1;
             }
@@ -518,8 +519,7 @@ int main()
             request_line[request_line_length - 1] == ' ' ||
             request_line[request_line_length - 1] == '\t' ||
             space_count != 2 ||
-            invalid_separator
-        )
+            invalid_separator)
         {
             printf("Invalid whitespace in request line!\n");
             parsed = 0;
