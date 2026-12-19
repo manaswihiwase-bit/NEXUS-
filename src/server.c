@@ -424,6 +424,10 @@ int main()
             &content_length,
             &content_length_found,
             &headers_valid);
+        if (content_length_found < 0)
+        {
+            headers_valid = 0;
+        }
 
         // Reject malformed headers.
         if (!headers_valid)
