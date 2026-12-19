@@ -511,6 +511,11 @@ int main()
             {
                 invalid_separator = 1;
             }
+            else if ((unsigned char)request_line[i] < 0x20 ||
+                     (unsigned char)request_line[i] > 0x7E)
+            {
+                invalid_separator = 1;
+            }
         }
 
         if (request_line_length == 0 ||
