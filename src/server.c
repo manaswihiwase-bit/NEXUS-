@@ -139,8 +139,7 @@ int parse_headers(
         {
             *colon = '\0';
 
-            char *name = trim_left(current);
-            trim_right(name);
+            char *name = current;
 
             char *value = trim_left(colon + 1);
             trim_right(value);
