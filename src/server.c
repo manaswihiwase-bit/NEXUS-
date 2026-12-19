@@ -367,7 +367,19 @@ int main()
             total_received += bytes_received;
             buffer[total_received] = '\0';
 
-            char *header_end = strstr(buffer, "\r\n\r\n");
+            char *header_end = NULL;
+
+            for (int i = 0; i <= total_received - 4; i++)
+            {
+                if (buffer[i] == '\r' &&
+                    buffer[i + 1] == '\n' &&
+                    buffer[i + 2] == '\r' &&
+                    buffer[i + 3] == '\n')
+                {
+                    header_end = buffer + i;
+                    break;
+                }
+            }
 
             if (header_end != NULL)
             {
@@ -391,7 +403,16 @@ int main()
 
         // Step 8: Extract HTTP request line
 
-        char *line_end = strstr(buffer, "\r\n");
+        char *line_end = NULL;
+
+        for (int i = 0; i < header_bytes - 1; i++)
+        {
+            if (buffer[i] == '\r' && buffer[i + 1] == '\n')
+            {
+                line_end = buffer + i;
+                break;
+            }
+        }
 
         char request_line[512] = {0};
 
@@ -404,7 +425,23 @@ int main()
         }
 
         int line_length = (int)(line_end - buffer);
+        int request_line_valid = 1;
 
+        for (int i = 0; i < line_length; i++)
+        {
+            if (buffer[i] == '\0')
+            {
+                request_line_valid = 0;
+                break;
+            }
+        }
+
+        if (!request_line_valid)
+        {
+            printf("Null byte detected in HTTP request line!\n");
+            closesocket(client_socket);
+            continue;
+        }
         memcpy(request_line, buffer, line_length);
 
         request_line[line_length] = '\0';
