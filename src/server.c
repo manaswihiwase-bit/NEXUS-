@@ -95,6 +95,7 @@ int is_valid_header_name(const char *name)
 // Parses individual HTTP headers.
 int parse_headers(
     char *header_start,
+    int request_headers_length,
     int *content_length,
     int *content_length_found,
     int *headers_valid)
@@ -109,6 +110,18 @@ int parse_headers(
 
     *content_length = 0;
     *content_length_found = 0;
+
+    // Reject embedded null bytes in HTTP headers.
+    for (int i = 0; i < request_headers_length; i++)
+    {
+        if (header_start[i] == '\0')
+        {
+            printf("Null byte detected in HTTP headers!\n");
+            *headers_valid = 0;
+            return 0;
+        }
+    }
+    header_start[request_headers_length] = '\0';
 
     while (current != NULL && *current != '\0')
     {
@@ -449,6 +462,8 @@ int main()
         // Step 9: Parse HTTP headers
 
         char *header_start = line_end + 2;
+        int request_headers_length =
+            (int)((buffer + header_bytes - 2) - header_start);
 
         int host_found = 0;
         int content_length = 0;
@@ -457,6 +472,7 @@ int main()
 
         host_found = parse_headers(
             header_start,
+            request_headers_length,
             &content_length,
             &content_length_found,
             &headers_valid);
