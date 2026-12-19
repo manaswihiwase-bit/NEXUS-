@@ -40,9 +40,8 @@ char *trim_left(char *text)
 }
 
 // Removes trailing whitespace.
-void trim_right(char *text)
+void trim_right(char *text, int length)
 {
-    int length = (int)strlen(text);
 
     while (length > 0 &&
            (text[length - 1] == ' ' ||
@@ -103,6 +102,7 @@ int parse_headers(
     printf("\n--- NEXUS HEADER PARSER ---\n");
 
     char *current = header_start;
+    char *headers_end = header_start + request_headers_length;
 
     int host_found = 0;
     int host_count = 0;
@@ -123,30 +123,49 @@ int parse_headers(
     }
     header_start[request_headers_length] = '\0';
 
-    while (current != NULL && *current != '\0')
+    while (current < headers_end)
     {
-        char *line_end = strchr(current, '\n');
+        char *line_end = NULL;
 
-        if (line_end != NULL)
+        for (char *p = current; p < headers_end; p++)
         {
-            if (line_end == current || *(line_end - 1) != '\r')
+            if (*p == '\n')
             {
-                printf("Invalid HTTP line ending!\n");
-                *headers_valid = 0;
-                *line_end = '\0';
-            }
-            else
-            {
-                *(line_end - 1) = '\0';
+                line_end = p;
+                break;
             }
         }
+        if (line_end == NULL)
+        {
+            printf("Missing CRLF in HTTP header!\n");
+            *headers_valid = 0;
+            return 0;
+        }
+
+        if (line_end == current || *(line_end - 1) != '\r')
+        {
+            printf("Invalid HTTP line ending!\n");
+            *headers_valid = 0;
+            return 0;
+        }
+
+        *(line_end - 1) = '\0';
         // Empty line means headers have ended.
         if (*current == '\0')
         {
             break;
         }
 
-        char *colon = strchr(current, ':');
+        char *colon = NULL;
+
+        for (char *p = current; p < headers_end && *p != '\0'; p++)
+        {
+            if (*p == ':')
+            {
+                colon = p;
+                break;
+            }
+        }
 
         if (colon != NULL)
         {
@@ -155,7 +174,10 @@ int parse_headers(
             char *name = current;
 
             char *value = trim_left(colon + 1);
-            trim_right(value);
+
+            int value_length = (int)((line_end - 1) - value);
+
+            trim_right(value, value_length);
 
             if (!is_valid_header_name(name))
             {
@@ -217,7 +239,9 @@ int parse_headers(
                         valid = 0;
                     }
 
-                    for (int i = 0; value[i] != '\0'; i++)
+                    int value_length = (int)strlen(value);
+
+                    for (int i = 0; i < value_length; i++)
                     {
                         if (value[i] < '0' || value[i] > '9')
                         {
