@@ -512,6 +512,61 @@ int main()
             closesocket(client_socket);
             continue;
         }
+        // Step 10: Parse request line
+        char method[16] = {0};
+        char path[256] = {0};
+        char version[16] = {0};
+        char extra;
+
+        int parsed;
+        int request_line_length = (int)strlen(request_line);
+        int space_count = 0;
+        int invalid_separator = 0;
+
+        for (int i = 0; i < request_line_length; i++)
+        {
+            if (request_line[i] == ' ')
+            {
+                space_count++;
+            }
+            else if (isspace((unsigned char)request_line[i]))
+            {
+                invalid_separator = 1;
+            }
+            else if ((unsigned char)request_line[i] < 0x20 ||
+                     (unsigned char)request_line[i] > 0x7E)
+            {
+                invalid_separator = 1;
+            }
+        }
+
+        if (request_line_length == 0 ||
+            request_line[0] == ' ' ||
+            request_line[0] == '\t' ||
+            request_line[request_line_length - 1] == ' ' ||
+            request_line[request_line_length - 1] == '\t' ||
+            space_count != 2 ||
+            invalid_separator)
+        {
+            printf("Invalid whitespace in request line!\n");
+            parsed = 0;
+        }
+        else
+        {
+            parsed = sscanf(
+                request_line,
+                "%15s %255s %15s %c",
+                method,
+                path,
+                version,
+                &extra);
+        }
+        if (parsed != 3)
+        {
+            printf("Invalid HTTP request line!\n");
+            closesocket(client_socket);
+            continue;
+        }
 
         // Step 10: Calculate expected request size
 
@@ -570,56 +625,6 @@ int main()
         printf("Request body: %s\n",
                buffer + header_bytes);
 
-        // Step 10: Parse request line
-        char method[16] = {0};
-        char path[256] = {0};
-        char version[16] = {0};
-        char extra;
-
-        int parsed;
-        int request_line_length = (int)strlen(request_line);
-        int space_count = 0;
-        int invalid_separator = 0;
-
-        for (int i = 0; i < request_line_length; i++)
-        {
-            if (request_line[i] == ' ')
-            {
-                space_count++;
-            }
-            else if (isspace((unsigned char)request_line[i]))
-            {
-                invalid_separator = 1;
-            }
-            else if ((unsigned char)request_line[i] < 0x20 ||
-                     (unsigned char)request_line[i] > 0x7E)
-            {
-                invalid_separator = 1;
-            }
-        }
-
-        if (request_line_length == 0 ||
-            request_line[0] == ' ' ||
-            request_line[0] == '\t' ||
-            request_line[request_line_length - 1] == ' ' ||
-            request_line[request_line_length - 1] == '\t' ||
-            space_count != 2 ||
-            invalid_separator)
-        {
-            printf("Invalid whitespace in request line!\n");
-            parsed = 0;
-        }
-        else
-        {
-            parsed = sscanf(
-                request_line,
-                "%15s %255s %15s %c",
-                method,
-                path,
-                version,
-                &extra);
-        }
-
         printf("\n--- NEXUS REQUEST PARSER ---\n");
 
         const char *body = "400 Bad Request!";
@@ -627,157 +632,150 @@ int main()
         const char *extra_header = "";
         char post_response[512] = {0};
 
-        if (parsed != 3)
+        printf("Method: %s\n", method);
+        printf("Path: %s\n", path);
+        printf("Version: %s\n", version);
+        // Step 11: Validate HTTP method
+        if (strcmp(method, "GET") != 0 &&
+            strcmp(method, "POST") != 0)
         {
-            printf("Invalid HTTP request line!\n");
+            status = "405 Method Not Allowed";
+            body = "HTTP method not supported!";
+            extra_header = "Allow: GET, POST\r\n";
         }
-        else
+
+        // Step 12: Validate HTTP version
+        else if (strcmp(version, "HTTP/1.1") != 0 &&
+                 strcmp(version, "HTTP/1.0") != 0)
         {
-            printf("Method: %s\n", method);
-            printf("Path: %s\n", path);
-            printf("Version: %s\n", version);
+            status = "400 Bad Request";
+            body = "Unsupported HTTP Version!";
+        }
+        // Step 13: Validate request path
+        else if (path[0] != '/')
+        {
+            status = "400 Bad Request";
+            body = "Invalid request path!";
+        }
 
-            // Step 11: Validate HTTP method
-            if (strcmp(method, "GET") != 0 &&
-                strcmp(method, "POST") != 0)
+        // Step 14: validate host header
+        else if (strcmp(version, "HTTP/1.1") == 0 && !host_found)
+        {
+            status = "400 Bad Request";
+            body = "Missing or empty Host header!";
+        }
+        else if (strcmp(method, "POST") == 0)
+        {
+            if (strcmp(path, "/data") == 0)
             {
-                status = "405 Method Not Allowed";
-                body = "HTTP method not supported!";
-                extra_header = "Allow: GET, POST\r\n";
-            }
+                int received_body_length = total_received - header_bytes;
 
-            // Step 12: Validate HTTP version
-            else if (strcmp(version, "HTTP/1.1") != 0 &&
-                     strcmp(version, "HTTP/1.0") != 0)
-            {
-                status = "400 Bad Request";
-                body = "Unsupported HTTP Version!";
-            }
-            // Step 13: Validate request path
-            else if (path[0] != '/')
-            {
-                status = "400 Bad Request";
-                body = "Invalid request path!";
-            }
-
-            // Step 14: validate host header
-            else if (strcmp(version, "HTTP/1.1") == 0 && !host_found)
-            {
-                status = "400 Bad Request";
-                body = "Missing or empty Host header!";
-            }
-            else if (strcmp(method, "POST") == 0)
-            {
-                if (strcmp(path, "/data") == 0)
+                if (received_body_length > 400)
                 {
-                    int received_body_length = total_received - header_bytes;
-
-                    if (received_body_length > 400)
-                    {
-                        status = "413 Content Too Large";
-                        body = "POST body exceeds the supported limit!";
-                    }
-                    else
-                    {
-                        status = "200 OK";
-
-                        snprintf(
-                            post_response,
-                            sizeof(post_response),
-                            "NEXUS received: %.*s",
-                            received_body_length,
-                            buffer + header_bytes);
-
-                        body = post_response;
-                    }
+                    status = "413 Content Too Large";
+                    body = "POST body exceeds the supported limit!";
                 }
                 else
                 {
-                    status = "404 Not Found";
-                    body = "POST route not found!";
+                    status = "200 OK";
+
+                    snprintf(
+                        post_response,
+                        sizeof(post_response),
+                        "NEXUS received: %.*s",
+                        received_body_length,
+                        buffer + header_bytes);
+
+                    body = post_response;
                 }
-            }
-            // Step 15: URL routing
-            else if (strcmp(path, "/") == 0)
-            {
-                status = "200 OK";
-                body = "Hello from NEXUS!";
-            }
-            else if (strcmp(path, "/about") == 0)
-            {
-                status = "200 OK";
-                body = "Welcome to NEXUS HTTP Server!";
-            }
-            else if (strcmp(path, "/health") == 0)
-            {
-                status = "200 OK";
-                body = "NEXUS is running!";
             }
             else
             {
                 status = "404 Not Found";
-                body = "404 Not Found!";
+                body = "POST route not found!";
             }
         }
-
-        // Step 14: Construct HTTP response
-        char response[1024];
-
-        int body_length = (int)strlen(body);
-
-        int header_length = snprintf(
-            response,
-            sizeof(response),
-            "HTTP/1.1 %s\r\n"
-            "%s"
-            "Content-Type: text/plain\r\n"
-            "Content-Length: %d\r\n"
-            "Connection: close\r\n"
-            "\r\n",
-            status,
-            extra_header,
-            body_length);
-
-        if (header_length < 0 ||
-            header_length + body_length > (int)sizeof(response))
+        // Step 15: URL routing
+        else if (strcmp(path, "/") == 0)
         {
-            printf("Response construction failed!\n");
+            status = "200 OK";
+            body = "Hello from NEXUS!";
+        }
+        else if (strcmp(path, "/about") == 0)
+        {
+            status = "200 OK";
+            body = "Welcome to NEXUS HTTP Server!";
+        }
+        else if (strcmp(path, "/health") == 0)
+        {
+            status = "200 OK";
+            body = "NEXUS is running!";
         }
         else
         {
-            // Step 15: Append response body
-            memcpy(
-                response + header_length,
-                body,
-                body_length);
-
-            int response_length = header_length + body_length;
-
-            // Step 16: Send complete response
-            if (send_all(
-                    client_socket,
-                    response,
-                    response_length) == -1)
-            {
-                printf("Response transmission failed!\n");
-            }
-            else
-            {
-                printf("NEXUS: Complete HTTP response sent!\n");
-            }
+            status = "404 Not Found";
+            body = "404 Not Found!";
         }
 
-        // Step 17: Close client connection
-        closesocket(client_socket);
 
-        printf("NEXUS: Client connection closed.\n");
+     // Step 14: Construct HTTP response
+    char response[1024];
 
-        fflush(stdout);
+    int body_length = (int)strlen(body);
+
+    int header_length = snprintf(
+        response,
+        sizeof(response),
+        "HTTP/1.1 %s\r\n"
+        "%s"
+        "Content-Type: text/plain\r\n"
+        "Content-Length: %d\r\n"
+        "Connection: close\r\n"
+        "\r\n",
+        status,
+        extra_header,
+        body_length);
+
+    if (header_length < 0 ||
+        header_length + body_length > (int)sizeof(response))
+    {
+        printf("Response construction failed!\n");
+    }
+    else
+    {
+        // Step 15: Append response body
+        memcpy(
+            response + header_length,
+            body,
+            body_length);
+
+        int response_length = header_length + body_length;
+
+        // Step 16: Send complete response
+        if (send_all(
+                client_socket,
+                response,
+                response_length) == -1)
+        {
+            printf("Response transmission failed!\n");
+        }
+        else
+        {
+            printf("NEXUS: Complete HTTP response sent!\n");
+        }
     }
 
-    // Cleanup
-    closesocket(server_socket);
-    WSACleanup();
+    // Step 17: Close client connection
+    closesocket(client_socket);
 
-    return 0;
+    printf("NEXUS: Client connection closed.\n");
+
+    fflush(stdout);
+}
+
+// Cleanup
+closesocket(server_socket);
+WSACleanup();
+
+return 0;
 }
